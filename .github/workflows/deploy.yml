@@ -10,6 +10,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     name: Build & Deploy DIOS Hub
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -17,7 +18,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
@@ -30,4 +31,6 @@ jobs:
         env:
           CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
           CLOUDFLARE_API_KEY: ${{ secrets.CLOUDFLARE_API_KEY }}
-        run: npx wrangler pages deploy dist --project-name=dios-hub --branch=main --commit-dirty=true
+        run: |
+          unset CLOUDFLARE_API_TOKEN 2>/dev/null || true
+          npx wrangler pages deploy dist --project-name=dios-hub --branch=main --commit-dirty=true
