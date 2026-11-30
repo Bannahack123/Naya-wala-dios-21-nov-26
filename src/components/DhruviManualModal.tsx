@@ -392,14 +392,14 @@ export const DhruviManualModal: React.FC<Props> = ({
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             type="text"
-            placeholder="Search in 73 products..."
+            placeholder={`Search in ${MASTER_PRODUCTS.length} products...`}
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-8 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
           />
         </div>
 
-        {/* 73 Products Table */}
+        {/* Master Products Table */}
         <div className="overflow-y-auto flex-1 border border-slate-800 rounded-xl pr-1">
           <table className="w-full text-left text-xs border-collapse">
             <thead className="sticky top-0 bg-slate-950 text-slate-400 font-bold uppercase border-b border-slate-800 z-10">

@@ -1,20 +1,8 @@
 import React, { useState } from 'react';
 import { AlertTriangle, Download } from 'lucide-react';
 import { memoryStore } from '../../data/memoryStore';
+import { MASTER_PRODUCTS } from '../../data/masterProducts';
 import { CloudSyncBar } from '../CloudSyncBar';
-
-const EXPIRY_PRODUCTS_LIST = [
-  "CALGYM 60K CAP", "CALGYM TAB", "VALROS TAB", "CITICURE 500 TAB", "CITICURE PLUS TAB",
-  "DIOFLAM TAB", "DIOMILIN NT TAB", "DIOSGLT 10 TAB", "DIOSUL TAB", "DIOZAM 10 TAB",
-  "DIOZAM 5 TAB", "ESIPRAM 10MG TAB", "ESIPRAM PLUS TAB", "FITJEE CAP", "FITJEE DM TAB",
-  "ISIRON CAP", "NEUTOCID DSR CAP", "NEUTOCID LS TAB", "PREMYLIN M 75 TAB", "PREMYLIN M SR TAB",
-  "PROSTADO TAB", "PROSTADO D TAB", "SOLEM 500 TAB", "VALROS 10 TAB", "VALROS 20 TAB",
-  "VALROS ASP TAB", "VALROS F TAB", "VALROS GOLD 20 CAP", "VALROS GOLD 10 CAP", "VIDGLIT M FORTE TAB",
-  "VIDGLIT M TAB", "VIDGLIT TAB", "VIDMET G 80 TAB", "VIDMET SR 1000MG TAB", "VIDMET SR 500MG TAB",
-  "VINTEL 20 TAB", "VINTEL 40 TAB", "VINTEL 40AM TAB", "VINTEL 80 TAB", "VINTEL CT TAB",
-  "VINTEL CTC TAB", "VINTEL H40 TAB", "VINTEL H80 TAB", "VINTEL M 25 TAB", "VINTEL M 50 TAB",
-  "XILDA M 500 TAB", "XILDA M 1000 TAB", "XILDA TAB"
-];
 
 interface ExpiryRow {
   sn: number;
@@ -26,6 +14,62 @@ interface ExpiryRow {
   planOfLiquidation: string;
 }
 
+const LEGACY_EXPIRY_ALIASES: Record<string, string> = {
+  'CALGYM60KCAP': 'CALGYM60KCAPS',
+  'DIOMILINNTTAB': 'DIOMILINNTTABLET',
+  'FITJEECAP': 'FITJEECAPS',
+  'FITJEEDMTAB': 'FITJEEDMTABLET',
+  'ISIRONCAP': 'ISIRONCAPS',
+  'NEUTOCIDDSRCAP': 'NEUTOCIDDSRCAPS',
+  'NEUTOCIDLSCAP': 'NEUTOCIDLSTAB',
+  'PREMYLINMSRTAB': 'PREMYLINMSRTAB',
+  'VALROSASPTAB': 'VALROSASPCAPS',
+  'VALROSGOLD20CAP': 'VALROSGOLD20CAPS',
+  'VALROSGOLD10CAP': 'VALROSGOLD10CAPS',
+  'VIDGLITMFONTETAB': 'VIDGLITMFOTRETAB',
+  'VIDGLITMFORTEAB': 'VIDGLITMFOTRETAB',
+  'VIDGLITMFORTE': 'VIDGLITMFOTRETAB',
+  'VIDGLITMFORTE_TAB': 'VIDGLITMFOTRETAB',
+  'VIDGLITMFORTETAB': 'VIDGLITMFOTRETAB',
+  'XILDATAB': 'XILDA50TAB',
+};
+
+function normExpiryKey(name: string): string {
+  const cleaned = (name || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return LEGACY_EXPIRY_ALIASES[cleaned] || cleaned;
+}
+
+function getMasterExpiryProducts(): string[] {
+  return MASTER_PRODUCTS
+    .filter(p => !p.name.toUpperCase().includes('CALROS'))
+    .map(p => p.name);
+}
+
+function mergeExpiryRowsWithMaster(savedRows?: ExpiryRow[] | null): ExpiryRow[] {
+  const defaultHq = memoryStore.hqName || 'UDAIPUR';
+  const savedMap = new Map<string, ExpiryRow>();
+  if (Array.isArray(savedRows)) {
+    savedRows.forEach(r => {
+      if (r && r.product) {
+        savedMap.set(normExpiryKey(r.product), r);
+      }
+    });
+  }
+
+  return getMasterExpiryProducts().map((prodName, idx) => {
+    const existing = savedMap.get(normExpiryKey(prodName));
+    return {
+      sn: idx + 1,
+      product: prodName,
+      hq: existing?.hq || defaultHq,
+      stockistName: existing?.stockistName || '',
+      quantity: existing?.quantity || '',
+      monthOfExpiry: existing?.monthOfExpiry || '',
+      planOfLiquidation: existing?.planOfLiquidation || ''
+    };
+  });
+}
+
 export const NearByExpirySheet: React.FC = () => {
   const [rows, setRows] = useState<ExpiryRow[]>(() => {
     try {
@@ -33,22 +77,14 @@ export const NearByExpirySheet: React.FC = () => {
       if (draft) {
         const parsed = JSON.parse(draft);
         if (parsed.rows && Array.isArray(parsed.rows) && parsed.rows.length > 0) {
-          return parsed.rows;
+          return mergeExpiryRowsWithMaster(parsed.rows);
         }
       }
     } catch (e) {}
     if (memoryStore.expiryData) {
-      return Object.values(memoryStore.expiryData);
+      return mergeExpiryRowsWithMaster(Object.values(memoryStore.expiryData));
     }
-    return EXPIRY_PRODUCTS_LIST.map((prod, idx) => ({
-      sn: idx + 1,
-      product: prod,
-      hq: 'UDAIPUR',
-      stockistName: '',
-      quantity: '',
-      monthOfExpiry: '',
-      planOfLiquidation: ''
-    }));
+    return mergeExpiryRowsWithMaster(null);
   });
 
   const handleFieldChange = (sn: number, field: keyof ExpiryRow, val: string) => {
@@ -57,6 +93,9 @@ export const NearByExpirySheet: React.FC = () => {
       const mapObj: Record<number, ExpiryRow> = {};
       updated.forEach(item => { mapObj[item.sn] = item; });
       memoryStore.expiryData = mapObj;
+      try {
+        localStorage.setItem('dios_draft_sheet_05_expiry', JSON.stringify({ rows: updated }));
+      } catch (e) {}
       return updated;
     });
   };
@@ -89,7 +128,7 @@ export const NearByExpirySheet: React.FC = () => {
           <span className="p-2 bg-amber-500/20 text-amber-400 rounded-lg"><AlertTriangle size={18} /></span>
           <div>
             <h2 className="text-base font-bold text-white">5. NEAR BY EXPIRY (&lt; 8 MONTHS)</h2>
-            <p className="text-xs text-slate-400">Enter stockist-wise near-by expiry details and liquidation plans</p>
+            <p className="text-xs text-slate-400">All {rows.length} Master Products · Enter stockist-wise near-by expiry details and liquidation plans</p>
           </div>
         </div>
 
@@ -110,12 +149,13 @@ export const NearByExpirySheet: React.FC = () => {
         onLoadData={(cloudData: any) => {
           if (!cloudData) return;
           if (cloudData.rows && Array.isArray(cloudData.rows)) {
-            setRows(cloudData.rows);
+            const merged = mergeExpiryRowsWithMaster(cloudData.rows);
+            setRows(merged);
             const mapObj: Record<number, ExpiryRow> = {};
-            cloudData.rows.forEach((item: ExpiryRow) => { mapObj[item.sn] = item; });
+            merged.forEach((item: ExpiryRow) => { mapObj[item.sn] = item; });
             memoryStore.expiryData = mapObj;
             try {
-              localStorage.setItem('dios_draft_sheet_05_expiry', JSON.stringify({ rows: cloudData.rows }));
+              localStorage.setItem('dios_draft_sheet_05_expiry', JSON.stringify({ rows: merged }));
             } catch (e) {}
           }
         }}

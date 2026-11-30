@@ -1,8 +1,9 @@
 import * as XLSX from 'xlsx';
-import { PartyParseSummary, matchMasterProduct } from './common';
+import { PartyParseSummary, UnmatchedProductItem, matchMasterProduct } from './common';
 
 export async function parsePrimaryFile(file: File, partyName: string = 'Company Primary Dispatch'): Promise<PartyParseSummary> {
   const items: Record<number, { sales: number; closing: number }> = {};
+  const unmatchedItems: UnmatchedProductItem[] = [];
   let count = 0;
   let totalSales = 0;
 
@@ -13,18 +14,19 @@ export async function parsePrimaryFile(file: File, partyName: string = 'Company 
 
   let prodCol = 0;
   let priQtyCol = 1;
+  let priValCol = -1;
   let startRow = 0;
 
   for (let r = 0; r < Math.min(rows.length, 15); r++) {
     const row = rows[r] || [];
     const rowStr = row.map(c => String(c || '').toUpperCase()).join(' | ');
-
     if (rowStr.includes('PRODUCT') || rowStr.includes('PRIMARY QTY') || rowStr.includes('QTY')) {
       startRow = r + 1;
       row.forEach((cell, idx) => {
         const c = String(cell || '').toUpperCase().trim();
         if (c.includes('PRODUCT')) prodCol = idx;
         if (c.includes('PRIMARY QTY') || (c.includes('QTY') && !c.includes('VAL') && !c.includes('RATE'))) priQtyCol = idx;
+        if (c.includes('PRIMARY VALUE') || c.includes('VAL')) priValCol = idx;
       });
       break;
     }
@@ -35,20 +37,45 @@ export async function parsePrimaryFile(file: File, partyName: string = 'Company 
     if (!row || row.length === 0) continue;
 
     const rawProd = String(row[prodCol] || '').trim();
-    if (!rawProd || rawProd.toUpperCase().includes('TOTAL') || rawProd.toUpperCase().includes('COUNT') || rawProd.toUpperCase().includes('PRIMARY SALES') || rawProd.toUpperCase().includes('HEAD QTR') || rawProd.toUpperCase().includes('UDAIPUR')) continue;
+    const upperProd = rawProd.toUpperCase();
+    if (
+      !rawProd ||
+      upperProd.includes('TOTAL') ||
+      upperProd.includes('COUNT') ||
+      upperProd.includes('PRIMARY SALES') ||
+      upperProd.includes('HEAD QTR') ||
+      upperProd.includes('UDAIPUR') ||
+      upperProd === 'PRODUCT' ||
+      upperProd === 'PRODUCT DESCRIPTION'
+    ) continue;
+
+    let qtyStr = String(row[priQtyCol] !== undefined ? row[priQtyCol] : row[1] || '0').replace(/,/g, '').trim();
+    let priQty = parseFloat(qtyStr);
+    if (isNaN(priQty)) priQty = 0;
+
+    let priVal = 0;
+    if (priValCol >= 0 && row[priValCol] !== undefined) {
+      const vStr = String(row[priValCol]).replace(/,/g, '').trim();
+      const parsedV = parseFloat(vStr);
+      if (!isNaN(parsedV)) priVal = parsedV;
+    }
 
     const matched = matchMasterProduct(rawProd);
     if (matched) {
-      let qtyStr = String(row[priQtyCol] !== undefined ? row[priQtyCol] : row[1] || '0').replace(/,/g, '').trim();
-      let priQty = parseFloat(qtyStr);
-      if (isNaN(priQty)) priQty = 0;
-
       if (!items[matched.sn]) {
         items[matched.sn] = { sales: 0, closing: 0 };
         count++;
       }
       items[matched.sn].sales += priQty;
       totalSales += priQty;
+    } else if (priQty !== 0) {
+      unmatchedItems.push({
+        rawName: rawProd,
+        qty: priQty,
+        value: priVal,
+        source: file.name,
+        partyId: 'primary'
+      });
     }
   }
 
@@ -59,5 +86,6 @@ export async function parsePrimaryFile(file: File, partyName: string = 'Company 
     totalSales,
     totalClosing: 0,
     items,
+    unmatchedItems,
   };
 }

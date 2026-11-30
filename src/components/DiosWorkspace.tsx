@@ -3,13 +3,14 @@ import {
   ArrowLeft, PackageCheck, Zap, Upload, FileSpreadsheet, Download, CheckCircle2, 
   Trash2, Eye, X, RefreshCw, Layers, Building2, Search, Calculator,
   Package, Bot, Check, Loader2, Calendar, AlertTriangle, 
-  FileSpreadsheet as ExcelIcon, Edit3
+  FileSpreadsheet as ExcelIcon, Edit3, PackagePlus
 } from 'lucide-react';
-import { MASTER_PRODUCTS } from '../data/masterProducts';
+import { MASTER_PRODUCTS, MasterProduct, loadCustomMasterDataFromCloud } from '../data/masterProducts';
 import { parsePartyFile, parsePrimaryFile, PartyParseSummary, matchMasterProduct } from '../parsers';
 import { exportToExcel } from '../utils/excelExporter';
 import { unProgressionStore } from '../data/unProgressionStore';
-import { AggregatedProduct } from '../parsers/common';
+import { AggregatedProduct, UnmatchedProductItem } from '../parsers/common';
+import { UnmatchedProductModal } from './UnmatchedProductModal';
 import { DhruviManualModal, ManualPartyTarget } from './DhruviManualModal';
 import {
   memoryStore,
@@ -133,6 +134,15 @@ export const DiosWorkspace: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [excelLoading, setExcelLoading] = useState(false);
   const [botStatus, setBotStatus] = useState<string>('');
   const [botError, setBotError] = useState<string | null>(null);
+  const [masterVersion, setMasterVersion] = useState(0);
+  const [pendingUnmatched, setPendingUnmatched] = useState<UnmatchedProductItem[]>([]);
+  const [showUnmatchedModal, setShowUnmatchedModal] = useState(false);
+
+  useEffect(() => {
+    loadCustomMasterDataFromCloud().then((updated) => {
+      if (updated) setMasterVersion(v => v + 1);
+    });
+  }, []);
 
   useEffect(() => {
     memoryStore.aggregatorSelectedMonth = selectedMonth;
@@ -224,7 +234,7 @@ export const DiosWorkspace: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         totalClosingValue,
       },
     };
-  }, [partyDataMap, primaryData]);
+  }, [partyDataMap, primaryData, masterVersion]);
 
   const filteredProducts = products.filter(p =>
     p.name.toLowerCase().includes(tableSearch.toLowerCase()) ||
@@ -243,6 +253,13 @@ export const DiosWorkspace: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           ...prev,
           [partyId]: parsedSummary
         }));
+      }
+      if (parsedSummary.unmatchedItems && parsedSummary.unmatchedItems.length > 0) {
+        setPendingUnmatched(prev => {
+          const seen = new Set(prev.map(x => `${x.partyId}_${x.rawName.toUpperCase()}`));
+          const additions = parsedSummary.unmatchedItems!.filter(x => !seen.has(`${x.partyId}_${x.rawName.toUpperCase()}`));
+          return [...prev, ...additions];
+        });
       }
     } catch (err) {
       console.error(err);
@@ -310,16 +327,27 @@ export const DiosWorkspace: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
       if (resultData && resultData.success && resultData.items && resultData.items.length > 0) {
         const itemsMap: Record<number, { sales: number; closing: number }> = {};
+        const unmatchedLive: UnmatchedProductItem[] = [];
         let matchedCount = 0;
 
         resultData.items.forEach((scrapedItem: any) => {
           const matched = matchMasterProduct(scrapedItem.name);
+          const qtyNum = Number(scrapedItem.qty) || 0;
+          const valNum = Number(scrapedItem.value) || 0;
           if (matched) {
             if (!itemsMap[matched.sn]) {
               itemsMap[matched.sn] = { sales: 0, closing: 0 };
               matchedCount++;
             }
-            itemsMap[matched.sn].sales += Number(scrapedItem.qty) || 0;
+            itemsMap[matched.sn].sales += qtyNum;
+          } else if (qtyNum !== 0 && scrapedItem.name) {
+            unmatchedLive.push({
+              rawName: String(scrapedItem.name).trim(),
+              qty: qtyNum,
+              value: valNum,
+              source: `Live CBO (${fromMonth})`,
+              partyId: 'primary'
+            });
           }
         });
 
@@ -344,8 +372,15 @@ export const DiosWorkspace: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           setPartyDataMap(targetState.partyDataMap || {});
         }
         setPrimaryData(parsedSummary);
+        if (unmatchedLive.length > 0) {
+          setPendingUnmatched(prev => {
+            const seen = new Set(prev.map(x => `${x.partyId}_${x.rawName.toUpperCase()}`));
+            const additions = unmatchedLive.filter(x => !seen.has(`${x.partyId}_${x.rawName.toUpperCase()}`));
+            return [...prev, ...additions];
+          });
+        }
 
-        setBotStatus(`🎉 SUCCESS! Loaded ${matchedCount} Products (${resultData.total_qty} Units)`);
+        setBotStatus(`🎉 SUCCESS! Loaded ${matchedCount} Products (${resultData.total_qty} Units)${unmatchedLive.length > 0 ? ` · ⚠️ ${unmatchedLive.length} New Unmatched` : ''}`);
         setTimeout(() => {
           setShowCboModal(false);
         }, 1000);
@@ -399,6 +434,13 @@ export const DiosWorkspace: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         setPartyDataMap(targetState.partyDataMap || {});
       }
       setPrimaryData(parsedSummary);
+      if (parsedSummary.unmatchedItems && parsedSummary.unmatchedItems.length > 0) {
+        setPendingUnmatched(prev => {
+          const seen = new Set(prev.map(x => `${x.partyId}_${x.rawName.toUpperCase()}`));
+          const additions = parsedSummary.unmatchedItems!.filter(x => !seen.has(`${x.partyId}_${x.rawName.toUpperCase()}`));
+          return [...prev, ...additions];
+        });
+      }
 
       setBotStatus(`🎉 SUCCESS! Parsed ${parsedSummary.itemCount} Products (${parsedSummary.totalSales} Units) from Excel!`);
       setTimeout(() => {
@@ -483,6 +525,54 @@ export const DiosWorkspace: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     } finally {
       setIsSavingStockwise(false);
     }
+  };
+
+  const handleUnmatchedResolved = (item: UnmatchedProductItem, resolvedProd: MasterProduct) => {
+    if (item.partyId === 'primary') {
+      setPrimaryData(prev => {
+        if (!prev) return prev;
+        const nextItems = { ...prev.items };
+        const existed = !!nextItems[resolvedProd.sn];
+        const prevEntry = nextItems[resolvedProd.sn] || { sales: 0, closing: 0 };
+        nextItems[resolvedProd.sn] = {
+          sales: prevEntry.sales + (item.qty || 0),
+          closing: prevEntry.closing + (item.closing || 0)
+        };
+        return {
+          ...prev,
+          itemCount: existed ? prev.itemCount : prev.itemCount + 1,
+          items: nextItems
+        };
+      });
+    } else {
+      setPartyDataMap(prev => {
+        const target = prev[item.partyId];
+        if (!target) return prev;
+        const nextItems = { ...target.items };
+        const existed = !!nextItems[resolvedProd.sn];
+        const prevEntry = nextItems[resolvedProd.sn] || { sales: 0, closing: 0 };
+        nextItems[resolvedProd.sn] = {
+          sales: prevEntry.sales + (item.qty || 0),
+          closing: prevEntry.closing + (item.closing || 0)
+        };
+        return {
+          ...prev,
+          [item.partyId]: {
+            ...target,
+            itemCount: existed ? target.itemCount : target.itemCount + 1,
+            totalSales: target.totalSales + (item.qty || 0),
+            totalClosing: target.totalClosing + (item.closing || 0),
+            items: nextItems
+          }
+        };
+      });
+    }
+    setPendingUnmatched(prev => prev.filter(x => !(x.rawName === item.rawName && x.partyId === item.partyId)));
+    setMasterVersion(v => v + 1);
+  };
+
+  const handleDismissUnmatched = (item: UnmatchedProductItem) => {
+    setPendingUnmatched(prev => prev.filter(x => !(x.rawName === item.rawName && x.partyId === item.partyId)));
   };
 
   const handleExport = () => {
@@ -576,6 +666,40 @@ export const DiosWorkspace: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             <span className="font-semibold">{stockwiseSaveStatus}</span>
           </div>
           <button onClick={() => setStockwiseSaveStatus(null)} className="p-1 hover:text-white cursor-pointer"><X size={15} /></button>
+        </div>
+      )}
+
+      {pendingUnmatched.length > 0 && (
+        <div className="mb-4 p-3.5 bg-amber-950/60 border border-amber-500/50 text-amber-200 rounded-2xl text-xs flex flex-wrap items-center justify-between gap-3 shadow-lg">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle size={18} className="text-amber-400 shrink-0" />
+            <div>
+              <span className="font-bold text-amber-300">
+                {pendingUnmatched.length} New / Unmatched Product(s) detected:
+              </span>{' '}
+              <span className="text-amber-100">
+                {pendingUnmatched.slice(0, 4).map(u => `${u.rawName} (${u.qty})`).join(', ')}
+                {pendingUnmatched.length > 4 ? ` +${pendingUnmatched.length - 4} more` : ''}
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowUnmatchedModal(true)}
+              className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl transition cursor-pointer flex items-center gap-1.5"
+            >
+              <PackagePlus size={14} /> Review &amp; Add to Master
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingUnmatched([])}
+              className="p-1.5 text-amber-300 hover:text-white cursor-pointer"
+              title="Dismiss All"
+            >
+              <X size={15} />
+            </button>
+          </div>
         </div>
       )}
 
@@ -800,7 +924,7 @@ export const DiosWorkspace: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
           <div className="text-xs text-purple-400 uppercase font-semibold">Active Distributors</div>
           <div className="text-xl font-bold text-purple-400 mt-1">{activePartyNames.length} / 7 Active</div>
-          <div className="text-xs text-slate-400 mt-0.5">73 Master Products</div>
+          <div className="text-xs text-slate-400 mt-0.5">{MASTER_PRODUCTS.length} Master Products</div>
         </div>
       </div>
 
@@ -810,14 +934,14 @@ export const DiosWorkspace: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={15} />
           <input
             type="text"
-            placeholder="Search in 73 products..."
+            placeholder={`Search in ${MASTER_PRODUCTS.length} products...`}
             value={tableSearch}
             onChange={(e) => setTableSearch(e.target.value)}
             className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-9 pr-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
           />
         </div>
         <div className="text-xs text-slate-400">
-          Showing <span className="text-cyan-400 font-bold">{filteredProducts.length}</span> of 73
+          Showing <span className="text-cyan-400 font-bold">{filteredProducts.length}</span> of {MASTER_PRODUCTS.length}
         </div>
       </div>
 
@@ -878,7 +1002,7 @@ export const DiosWorkspace: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             <tr className="font-extrabold text-white text-xs bg-slate-950/95">
               <td className="p-3.5 text-center text-cyan-400 font-mono">Σ</td>
               <td className="p-3.5 text-white flex items-center gap-2">
-                <Calculator size={15} className="text-cyan-400" /> GRAND TOTAL (73 MASTER PRODUCTS)
+                <Calculator size={15} className="text-cyan-400" /> GRAND TOTAL ({MASTER_PRODUCTS.length} MASTER PRODUCTS)
               </td>
               <td className="p-3.5 text-right text-slate-400 font-mono">-</td>
               <td className="p-3.5 text-center font-mono text-sm bg-blue-950/50 text-blue-300 border-l border-r border-slate-800">
@@ -916,6 +1040,14 @@ export const DiosWorkspace: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           onClear={handleManualClear}
         />
       )}
+
+      <UnmatchedProductModal
+        isOpen={showUnmatchedModal && pendingUnmatched.length > 0}
+        items={pendingUnmatched}
+        onClose={() => setShowUnmatchedModal(false)}
+        onResolved={handleUnmatchedResolved}
+        onDismissItem={handleDismissUnmatched}
+      />
 
       {/* CBO MODAL */}
       {showCboModal && (

@@ -1,30 +1,43 @@
-import { standardTheme, borderThin } from '../styles/standardTheme';
+import { standardTheme } from '../styles/standardTheme';
 import { memoryStore } from '../../data/memoryStore';
+import { MASTER_PRODUCTS } from '../../data/masterProducts';
 
-const EXPIRY_PRODUCTS_MASTER = [
-  "CALGYM 60K CAP", "CALGYM TAB", "CALROS TAB", "CITICURE 500 TAB", "CITICURE PLUS TAB",
-  "DIOFLAM TAB", "DIOMILIN NT TAB", "DIOSGLT 10 TAB", "DIOSUL TAB", "DIOZAM 10 TAB",
-  "DIOZAM 5 TAB", "ESIPRAM 10MG TAB", "ESIPRAM PLUS TAB", "FITJEE CAP", "FITJEE DM TAB",
-  "ISIRON CAP", "NEUTOCID DSR CAP", "NEUTOCID LS CAP", "PREMYLIN M 75 TAB", "PREMYLIN M SR TAB",
-  "PROSTADO TAB", "PROSTADO D TAB", "SOLEM 500 TAB", "VALROS 10 TAB", "VALROS 20 TAB",
-  "VALROS ASP TAB", "VALROS F TAB", "VALROS GOLD 20 CAP", "VALROS GOLD 10 CAP", "VIDGLIT M FORTE TAB",
-  "VIDGLIT M TAB", "VIDGLIT TAB", "VIDMET G 80 TAB", "VIDMET SR 1000MG TAB", "VIDMET SR 500MG TAB",
-  "VINTEL 20 TAB", "VINTEL 40 TAB", "VINTEL 40AM TAB", "VINTEL 80 TAB", "VINTEL CT TAB",
-  "VINTEL CTC TAB", "VINTEL H40 TAB", "VINTEL H80 TAB", "VINTEL M 25 TAB", "VINTEL M 50 TAB",
-  "XILDA M 500 TAB", "XILDA M 1000 TAB", "XILDA TAB"
-];
+const LEGACY_EXPIRY_ALIASES: Record<string, string> = {
+  'CALGYM60KCAP': 'CALGYM60KCAPS',
+  'DIOMILINNTTAB': 'DIOMILINNTTABLET',
+  'FITJEECAP': 'FITJEECAPS',
+  'FITJEEDMTAB': 'FITJEEDMTABLET',
+  'ISIRONCAP': 'ISIRONCAPS',
+  'NEUTOCIDDSRCAP': 'NEUTOCIDDSRCAPS',
+  'NEUTOCIDLSCAP': 'NEUTOCIDLSTAB',
+  'VALROSASPTAB': 'VALROSASPCAPS',
+  'VALROSGOLD20CAP': 'VALROSGOLD20CAPS',
+  'VALROSGOLD10CAP': 'VALROSGOLD10CAPS',
+  'VIDGLITMFORTETAB': 'VIDGLITMFOTRETAB',
+  'XILDATAB': 'XILDA50TAB',
+};
+
+function normExpiryKey(name: string): string {
+  const cleaned = (name || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return LEGACY_EXPIRY_ALIASES[cleaned] || cleaned;
+}
 
 export function buildSheet05_NearByExpiry(data?: any) {
   const hqName = data?.hqName || memoryStore.hqName || 'UDAIPUR';
   const rowsData = data?.rows || (memoryStore.expiryData ? Object.values(memoryStore.expiryData) : []);
 
-  // Map user data or fallback to master product names
   const dataMap = new Map<string, any>();
   if (Array.isArray(rowsData)) {
     rowsData.forEach((r: any) => {
-      if (r && r.product) dataMap.set(r.product.toUpperCase().trim(), r);
+      if (r && r.product) {
+        dataMap.set(normExpiryKey(r.product), r);
+      }
     });
   }
+
+  const expiryProductsMaster = MASTER_PRODUCTS
+    .filter(p => !p.name.toUpperCase().includes('CALROS'))
+    .map(p => p.name);
 
   const wsData: any[][] = [];
 
@@ -50,15 +63,14 @@ export function buildSheet05_NearByExpiry(data?: any) {
     { v: 'PLAN OF LIQUIDATION', s: standardTheme.headerLightPeach }
   ]);
 
-  // ROWS 3 to 50: 48 Products
-  EXPIRY_PRODUCTS_MASTER.forEach((prodName, idx) => {
+  // ROWS 3+: Master Products (excluding CALROS)
+  expiryProductsMaster.forEach((prodName, idx) => {
     const sn = idx + 1;
-    const item = dataMap.get(prodName) || {};
-
+    const item = dataMap.get(normExpiryKey(prodName)) || {};
     wsData.push([
       { v: sn, s: standardTheme.cellCenter },
       { v: prodName, s: standardTheme.cellLeft },
-      { v: item.hq || '', s: standardTheme.cellCenter },
+      { v: item.hq || (item.stockistName || item.quantity ? hqName : ''), s: standardTheme.cellCenter },
       { v: item.stockistName || '', s: standardTheme.cellCenter },
       { v: item.quantity !== undefined && item.quantity !== '' ? item.quantity : '', s: standardTheme.cellCenter },
       { v: item.monthOfExpiry || '', s: standardTheme.cellCenter },

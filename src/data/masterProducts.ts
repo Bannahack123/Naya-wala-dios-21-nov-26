@@ -8,7 +8,7 @@ export interface MasterProduct {
   keywords: string[];
 }
 
-export const MASTER_PRODUCTS: MasterProduct[] = [
+export const BUILTIN_MASTER_PRODUCTS: MasterProduct[] = [
   { sn: 1, name: "CALGYM 60K CAPS", pack: "1x4", pts: 90.16, ptr: 100.18, keywords: ["CALGYM 60K", "CALGYM-60K", "CALGYM 60 K", "CALGYM 60"] },
   { sn: 2, name: "CALGYM TAB", pack: "1x10", pts: 81.78, ptr: 90.86, keywords: ["CALGYM TAB", "CALGYM"] },
   { sn: 3, name: "CILDIOS 10 TAB", pack: "1x10", pts: 77.08, ptr: 94.21, keywords: ["CILDIOS 10", "CILDIOS-10", "CILDIOS 10 S"] },
@@ -71,7 +71,7 @@ export const MASTER_PRODUCTS: MasterProduct[] = [
   { sn: 60, name: "VINTEL CT TAB", pack: "1x10", pts: 80.90, ptr: 89.89, keywords: ["VINTEL CT", "VINTEL-CT"] },
   { sn: 61, name: "VINTEL CTC 6.25 TAB", pack: "10X3X10", pts: 126.17, ptr: 140.19, keywords: ["VINTEL CTC 6.25", "VINTEL-CTC 6.25", "VINTEL-CTC6.25", "VINTEL CTC 6 25"] },
   { sn: 62, name: "VINTEL CTC TAB", pack: "1x10", pts: 126.30, ptr: 154.37, keywords: ["VINTEL CTC", "VINTEL-CTC"] },
-  { sn: 63, name: "VINTEL H40 TAB", pack: "1x15", pts: 124.07, ptr: 137.85, keywords: ["VINTEL H 40", "VINTEL 40 H", "VINTEL-H-40", "VINTEL-H 40", "VINTEL 40H", "VINTEL-40H", "VINTEL H40"] },
+  { sn: 63, name: "VINTEL H40 TAB", pack: "1x15", pts: 124.07, ptr: 137.85, keywords: ["VINTEL H 40", "VINTEL 40 H", "VINTEL-H-40", "VINTEL-H 40", "VINTEL 40H", "VINTEL-40H", "VINTEL H40", "VINTEL H40 TAB NEW", "VINTEL H 40 TAB NEW"] },
   { sn: 64, name: "VINTEL H80 TAB", pack: "1x10", pts: 104.78, ptr: 116.43, keywords: ["VINTEL H 80", "VINTEL-H80", "VINTEL H80"] },
   { sn: 65, name: "Vintel M25 TAB", pack: "1x10", pts: 69.23, ptr: 76.92, keywords: ["VINTEL M 25", "VINTEL M25", "VINTEL-M25"] },
   { sn: 66, name: "Vintel M50 TAB", pack: "1x10", pts: 76.15, ptr: 84.61, keywords: ["VINTEL M 50", "VINTEL M50", "VINTEL-M50"] },
@@ -81,5 +81,153 @@ export const MASTER_PRODUCTS: MasterProduct[] = [
   { sn: 70, name: "XILDA M 1000 TAB", pack: "5x2x15", pts: 78.17, ptr: 86.86, keywords: ["XILDA M 1000", "XILDA-M1000", "XILDA M 1000 TAB"] },
   { sn: 71, name: "XILDA M 500 TAB", pack: "5x2x15", pts: 85.99, ptr: 95.54, keywords: ["XILDA M 500", "XILDA-M 500", "XILDA M TAB", "XILDA M"] },
   { sn: 72, name: "XILDA P TAB", pack: "1x10", pts: 82.93, ptr: 92.14, keywords: ["XILDA P", "XILDA-P"] },
-  { sn: 73, name: "ZIRON CAPS", pack: "1x10", pts: 18.64, ptr: 20.72, keywords: ["ZIRON"] }
+  { sn: 73, name: "ZIRON CAPS", pack: "1x10", pts: 18.64, ptr: 20.72, keywords: ["ZIRON"] },
+  { sn: 74, name: "SILTADO D", pack: "1X 10", pts: 274.22, ptr: 304.69, keywords: ["SILTADO D", "SILTADO-D", "SILTADO D TAB"] },
+  { sn: 75, name: "SILTADO-8", pack: "1X 10", pts: 205.65, ptr: 228.50, keywords: ["SILTADO-8", "SILTADO 8", "SILTADO8"] },
+  { sn: 76, name: "CLOPAGET-A150", pack: "10x10", pts: 52.37, ptr: 58.19, keywords: ["CLOPAGET-A150", "CLOPAGET A 150", "CLOPAGET A150", "CLOPAGET 150"] },
+  { sn: 77, name: "CLOPAGET-A75", pack: "10x10", pts: 49.14, ptr: 54.60, keywords: ["CLOPAGET-A75", "CLOPAGET A 75", "CLOPAGET A75", "CLOPAGET 75"] }
 ];
+
+export const CUSTOM_PRODUCTS_STORAGE_KEY = 'dios_custom_master_products_v1';
+export const CUSTOM_ALIASES_STORAGE_KEY = 'dios_custom_product_aliases_v1';
+export const CUSTOM_MASTER_CLOUD_KEY = 'master/custom_products';
+
+export interface CustomAliasMap {
+  [aliasKey: string]: number; // normalized rawName -> target sn
+}
+
+function loadCustomProductsFromStorage(): MasterProduct[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(CUSTOM_PRODUCTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+export function getCustomProductAliases(): CustomAliasMap {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(CUSTOM_ALIASES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+export function getCustomMasterProducts(): MasterProduct[] {
+  return loadCustomProductsFromStorage();
+}
+
+export const MASTER_PRODUCTS: MasterProduct[] = [...BUILTIN_MASTER_PRODUCTS];
+
+function refreshMasterProductsInPlace(customList: MasterProduct[]) {
+  const seen = new Set(BUILTIN_MASTER_PRODUCTS.map(p => p.sn));
+  MASTER_PRODUCTS.length = 0;
+  BUILTIN_MASTER_PRODUCTS.forEach(p => MASTER_PRODUCTS.push(p));
+  customList.forEach(cp => {
+    if (cp && cp.name && !seen.has(cp.sn)) {
+      seen.add(cp.sn);
+      MASTER_PRODUCTS.push(cp);
+    }
+  });
+}
+
+// Hydrate immediately on load
+refreshMasterProductsInPlace(loadCustomProductsFromStorage());
+
+export function getNextCustomSn(): number {
+  const maxSn = MASTER_PRODUCTS.reduce((acc, p) => Math.max(acc, p.sn), 77);
+  return maxSn + 1;
+}
+
+export async function syncCustomMasterToCloud(customProducts: MasterProduct[], aliases: CustomAliasMap) {
+  if (typeof window === 'undefined') return;
+  try {
+    await fetch('/api/cloud-storage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        key: CUSTOM_MASTER_CLOUD_KEY,
+        data: { customProducts, aliases },
+        device: 'iPad Safari',
+        createSnapshot: false
+      })
+    });
+  } catch (e) {}
+}
+
+export function addCustomMasterProduct(input: {
+  name: string;
+  pack?: string;
+  pts: number;
+  ptr: number;
+  keywords?: string[];
+}): MasterProduct {
+  const existingCustom = loadCustomProductsFromStorage();
+  const cleanName = input.name.trim().toUpperCase();
+  const duplicate = MASTER_PRODUCTS.find(p => p.name.trim().toUpperCase() === cleanName);
+  if (duplicate) return duplicate;
+
+  const newProd: MasterProduct = {
+    sn: getNextCustomSn(),
+    name: cleanName,
+    pack: (input.pack || '1x10').trim(),
+    pts: Number(Number(input.pts || 0).toFixed(2)),
+    ptr: Number(Number(input.ptr || 0).toFixed(2)),
+    keywords: Array.from(new Set([cleanName, ...(input.keywords || []).map(k => k.trim().toUpperCase()).filter(Boolean)]))
+  };
+  const updated = [...existingCustom, newProd];
+  try {
+    localStorage.setItem(CUSTOM_PRODUCTS_STORAGE_KEY, JSON.stringify(updated));
+  } catch (e) {}
+  refreshMasterProductsInPlace(updated);
+  syncCustomMasterToCloud(updated, getCustomProductAliases());
+  return newProd;
+}
+
+export function addCustomProductAlias(rawName: string, targetSn: number): CustomAliasMap {
+  const aliases = getCustomProductAliases();
+  const normKey = rawName.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (normKey) {
+    aliases[normKey] = targetSn;
+    try {
+      localStorage.setItem(CUSTOM_ALIASES_STORAGE_KEY, JSON.stringify(aliases));
+    } catch (e) {}
+    syncCustomMasterToCloud(loadCustomProductsFromStorage(), aliases);
+  }
+  return aliases;
+}
+
+export async function loadCustomMasterDataFromCloud(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  try {
+    const res = await fetch(`/api/cloud-storage?key=${encodeURIComponent(CUSTOM_MASTER_CLOUD_KEY)}&t=${Date.now()}&_r=${Math.random()}`, { cache: 'no-store' });
+    const json = await res.json();
+    if (json?.success && json?.data) {
+      const cloudProds: MasterProduct[] = Array.isArray(json.data.customProducts) ? json.data.customProducts : [];
+      const cloudAliases: CustomAliasMap = json.data.aliases && typeof json.data.aliases === 'object' ? json.data.aliases : {};
+      const localProds = loadCustomProductsFromStorage();
+      const mergedProds = [...localProds];
+      const existingNames = new Set(mergedProds.map(p => p.name.toUpperCase()));
+      cloudProds.forEach(cp => {
+        if (cp?.name && !existingNames.has(cp.name.toUpperCase())) {
+          existingNames.add(cp.name.toUpperCase());
+          mergedProds.push(cp);
+        }
+      });
+      const mergedAliases = { ...cloudAliases, ...getCustomProductAliases() };
+      localStorage.setItem(CUSTOM_PRODUCTS_STORAGE_KEY, JSON.stringify(mergedProds));
+      localStorage.setItem(CUSTOM_ALIASES_STORAGE_KEY, JSON.stringify(mergedAliases));
+      refreshMasterProductsInPlace(mergedProds);
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+

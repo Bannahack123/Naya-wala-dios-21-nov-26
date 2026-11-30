@@ -793,7 +793,7 @@ export const DoctorCampWorkspace: React.FC<Props> = ({ onBack }) => {
               <div className="relative pt-1">
                 <input
                   type="text"
-                  placeholder="Search & Add any of the 73 SKUs to Focus Brands..."
+                  placeholder={`Search & Add any of the ${MASTER_PRODUCTS.length} SKUs to Focus Brands...`}
                   value={productSearchText}
                   onChange={e => setProductSearchText(e.target.value)}
                   className="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-1.5 text-xs focus:border-cyan-400 focus:outline-none"
@@ -958,7 +958,7 @@ export const DoctorCampWorkspace: React.FC<Props> = ({ onBack }) => {
                               <optgroup label="Camp Major Focus Brands">
                                 {selectedFocusBrands.map(b => <option key={b} value={b}>{b}</option>)}
                               </optgroup>
-                              <optgroup label="All 73 Master Products">
+                              <optgroup label={`All ${MASTER_PRODUCTS.length} Master Products`}>
                                 {MASTER_PRODUCTS.map(mp => <option key={mp.sn} value={mp.name}>{mp.name}</option>)}
                               </optgroup>
                             </select>
